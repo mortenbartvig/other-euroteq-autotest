@@ -64,9 +64,20 @@ public class TestRunController {
         this.connectivityRestTemplate = connectivityRestTemplate;
     }
 
+    /**
+     * Any logged-in user may start a run; it covers every home and host server, as for an admin.
+     * Synchronized so two users clicking at once cannot both pass the active-run check.
+     */
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<TestRunDto> startTestRun() {
+    public synchronized ResponseEntity<?> startTestRun() {
+        Optional<TestRun> active = testRunRepository.findAllByOrderByStartedAtDesc().stream()
+                .filter(r -> r.getStatus() == TestRun.Status.PENDING || r.getStatus() == TestRun.Status.RUNNING)
+                .findFirst();
+        if (active.isPresent()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error",
+                    "Test run #" + active.get().getId() + " is already in progress. Wait for it to finish."));
+        }
+
         // Prune old runs — keep only the last (MAX_STORED_RUNS - 1) so the new one makes MAX_STORED_RUNS
         List<TestRun> allRuns = testRunRepository.findAllByOrderByStartedAtDesc();
         if (allRuns.size() >= MAX_STORED_RUNS) {
@@ -384,8 +395,8 @@ public class TestRunController {
         return ResponseEntity.ok(results.stream().map(TestResultDto::from).collect(Collectors.toList()));
     }
 
+    // Open to all users: the Run Tests button is disabled until the configuration is ready.
     @GetMapping("/config-status")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Map<String, Object>> configStatus() {
         int homeServers = (int) homeServerRepository.count();
         int testUsers   = (int) testUserRepository.count();
