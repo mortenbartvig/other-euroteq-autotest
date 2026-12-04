@@ -42,6 +42,7 @@ export interface HomeServer {
   id: number;
   name: string;
   url: string;
+  institution: string | null;
   ownerId: number;
   ownerUsername: string;
   basicAuthUsername: string | null;
@@ -55,6 +56,7 @@ export interface HostServer {
   id: number;
   name: string;
   url: string;
+  institution: string | null;
   enrollmentPath: string | null;
   enrollmentMode: EnrollmentMode;
   brokerScope: string | null;
@@ -112,6 +114,47 @@ export interface TestRun {
   totalResults: number;
   statusMessage: string | null;
   simulated: boolean;
+  /** Test cases the run was limited to; null = all. */
+  selectedTestCases: TestCaseId[] | null;
+  /** Number of home → host combinations the run was limited to; null = all. */
+  selectedPairCount: number | null;
+}
+
+export type TestCaseId =
+  | 'ENROLLMENT'
+  | 'DUPLICATE_ENROLLMENT'
+  | 'ASSOCIATION_STATE'
+  | 'GRADE_TRANSFER'
+  | 'CANCELLATION'
+  | 'INVALID_BASIC_AUTH'
+  | 'MISSING_OFFERING_DATA';
+
+export interface TestCaseOption {
+  id: TestCaseId;
+  label: string;
+  description: string;
+  requires: TestCaseId[];
+}
+
+/** count = test users (home server) or offerings (host server). */
+export interface ServerOption {
+  id: number;
+  name: string;
+  institution: string | null;
+  offline: boolean;
+  count: number;
+}
+
+export interface TestRunOptions {
+  testCases: TestCaseOption[];
+  homeServers: ServerOption[];
+  hostServers: ServerOption[];
+}
+
+/** Body of POST /api/test-runs; a left-out field means "everything". */
+export interface StartTestRunRequest {
+  testCases?: TestCaseId[];
+  pairs?: Array<{ homeServerId: number; hostServerId: number }>;
 }
 
 export interface ConfigStatus {
@@ -135,12 +178,13 @@ export interface MatrixCell {
   errorCount: number;
   skippedCount: number;
   successRate: number;
-  status: 'success' | 'partial' | 'failed' | 'error' | 'pending' | 'offline';
+  status: 'success' | 'partial' | 'failed' | 'error' | 'pending' | 'offline' | 'not-selected';
   avgDurationMs: number | null;
   warningCount: number;
   slowCount: number;
   verySlowCount: number;
   offline?: boolean;
+  notSelected?: boolean;
 }
 
 export interface CellHistoryEntry {
@@ -262,6 +306,7 @@ export const homeServersApi = {
   create: (data: {
     name: string;
     url: string;
+    institution?: string;
     ownerId?: number;
     basicAuthUsername?: string;
     basicAuthPassword?: string;
@@ -273,6 +318,7 @@ export const homeServersApi = {
     data: {
       name: string;
       url: string;
+      institution?: string;
       basicAuthUsername?: string;
       basicAuthPassword?: string;
       offline?: boolean;
@@ -328,6 +374,7 @@ export const hostServersApi = {
   create: (data: {
     name: string;
     url: string;
+    institution?: string;
     enrollmentPath?: string;
     enrollmentMode?: EnrollmentMode;
     brokerScope?: string;
@@ -342,6 +389,7 @@ export const hostServersApi = {
     data: {
       name: string;
       url: string;
+      institution?: string;
       enrollmentPath?: string;
       enrollmentMode?: EnrollmentMode;
       brokerScope?: string;
@@ -415,7 +463,9 @@ export const hostServersApi = {
 // ---------------------------------------------------------------------------
 
 export const testRunsApi = {
-  start: () => api.post<TestRun>('/api/test-runs'),
+  start: (selection?: StartTestRunRequest) => api.post<TestRun>('/api/test-runs', selection ?? null),
+
+  options: () => api.get<TestRunOptions>('/api/test-runs/options'),
 
   list: () => api.get<TestRun[]>('/api/test-runs'),
 

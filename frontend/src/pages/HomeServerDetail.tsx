@@ -7,6 +7,7 @@ import {
   extractErrorMessage,
   homeServersApi,
 } from '../api/client';
+import { ClaimsBuilder, newUserClaims, parseClaims } from '../components/ClaimsBuilder';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Modal } from '../components/Modal';
 
@@ -21,11 +22,14 @@ interface TestUserFormData {
 function TestUserFormModal({
   initial,
   homeServerId,
+  existingClaims = [],
   onSave,
   onClose,
 }: {
   initial?: TestUser;
   homeServerId: number;
+  /** Claims of the other test users on this home server, used to prefill a new user's domain and scopes. */
+  existingClaims?: (string | null)[];
   onSave: () => void;
   onClose: () => void;
 }) {
@@ -33,7 +37,7 @@ function TestUserFormModal({
   const [form, setForm] = useState<TestUserFormData>({
     name: initial?.name ?? '',
     username: initial?.username ?? '',
-    claims: initial?.claims ?? '',
+    claims: initial ? (initial.claims ?? '') : newUserClaims(existingClaims),
     academicLevel: (initial?.academicLevel as AcademicLevel | null) ?? '',
     alwaysDenied: initial?.alwaysDenied ?? false,
   });
@@ -41,13 +45,21 @@ function TestUserFormModal({
   const [loading, setLoading] = useState(false);
 
   function validateClaims(v: string): boolean {
-    if (!v.trim()) return true;
-    try {
-      JSON.parse(v);
-      return true;
-    } catch {
-      return false;
-    }
+    return parseClaims(v) !== null;
+  }
+
+  /** Claims changed in the builder: display name and username follow name and email while they match. */
+  function handleClaimsChange(json: string) {
+    const oldClaims = parseClaims(form.claims) ?? {};
+    const newClaims = parseClaims(json) ?? {};
+    const next = { ...form, claims: json };
+    const oldEmail = typeof oldClaims.email === 'string' ? oldClaims.email : '';
+    const newEmail = typeof newClaims.email === 'string' ? newClaims.email : '';
+    if (newEmail !== oldEmail && form.username === oldEmail) next.username = newEmail;
+    const oldName = typeof oldClaims.name === 'string' ? oldClaims.name : '';
+    const newName = typeof newClaims.name === 'string' ? newClaims.name : '';
+    if (newName !== oldName && form.name === oldName) next.name = newName;
+    setForm(next);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -55,7 +67,7 @@ function TestUserFormModal({
     setError('');
 
     if (!validateClaims(form.claims)) {
-      setError('Claims must be valid JSON or empty.');
+      setError('Claims must be a JSON object or empty.');
       return;
     }
 
@@ -102,13 +114,14 @@ function TestUserFormModal({
             />
           </div>
           <div className="form-group">
-            <label className="form-label">Username (sub)</label>
+            <label className="form-label">Username (login)</label>
             <input
               className="form-input"
               value={form.username}
               onChange={(e) => setForm({ ...form, username: e.target.value })}
               required
             />
+            <span className="form-hint">Follows the email claim below unless you change it.</span>
           </div>
         </div>
 
@@ -131,17 +144,22 @@ function TestUserFormModal({
           </span>
         </div>
 
+        <div className="form-section-title">Claims</div>
+        <ClaimsBuilder value={form.claims} onChange={handleClaimsChange} />
+
         <div className="form-group">
           <label className="form-label">Claims (JSON)</label>
           <textarea
-            className="form-input form-textarea"
+            className="form-input form-textarea mono"
             value={form.claims}
             onChange={(e) => setForm({ ...form, claims: e.target.value })}
-            rows={5}
-            placeholder='{"schac_home_org": "dtu.dk", "email": "user@dtu.dk"}'
+            rows={12}
+            spellCheck={false}
+            placeholder='{"email": "s123456@student.dtu.dk", "schac_home_organization": "dtu.dk"}'
           />
           <span className="form-hint">
-            Optional JSON object with additional claims for this test user.
+            The claims sent to the mock OAuth server. The fields above fill this in; add or change any other
+            claim here.
           </span>
         </div>
 
@@ -348,6 +366,7 @@ export function HomeServerDetail() {
       {showAdd && (
         <TestUserFormModal
           homeServerId={serverId}
+          existingClaims={testUsers.map((u) => u.claims)}
           onSave={load}
           onClose={() => setShowAdd(false)}
         />

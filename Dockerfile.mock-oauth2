@@ -1,0 +1,28 @@
+# Mock OAuth2 server with the EuroTeQ config baked in.
+#
+# The server itself is navikt/mock-oauth2-server — nothing here is built from source. What this
+# image adds is config/mock-oauth2-server.json and the login page, so the container needs neither a
+# host mount (as in docker-compose.yml) nor a ConfigMap in Kubernetes: it is ready to run as it is.
+#
+#   docker build -f Dockerfile.mock-oauth2 -t euroteq-mock-oauth2:2.1.10 .
+#   docker run --rm -p 8090:8090 euroteq-mock-oauth2:2.1.10
+#
+# To push it to the DTU registry:
+#
+#   docker tag euroteq-mock-oauth2:2.1.10 nexus.euroteq.ait.dtu.dk/docker/euroteq-mock-oauth2:2.1.10
+#   docker push nexus.euroteq.ait.dtu.dk/docker/euroteq-mock-oauth2:2.1.10
+#
+# The issuer is "myacademicid", so the introspection endpoint the home institution talks to is
+#   http://<service>:8090/myacademicid/introspect
+# which is what application-mockoauth.yml points at.
+
+FROM ghcr.io/navikt/mock-oauth2-server:2.1.10
+
+# Only the two files the server reads — not the .old backup sitting next to them.
+COPY config/mock-oauth2-server.json /config/mock-oauth2-server.json
+COPY config/login.html /config/login.html
+
+ENV JSON_CONFIG_PATH=/config/mock-oauth2-server.json
+ENV PORT=8090
+
+EXPOSE 8090

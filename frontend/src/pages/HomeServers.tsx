@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 interface FormData {
   name: string;
   url: string;
+  institution: string;
   ownerId: string;
   basicAuthUsername: string;
   basicAuthPassword: string;
@@ -34,6 +35,7 @@ function HomeServerFormModal({
   onSave: (data: {
     name: string;
     url: string;
+    institution?: string;
     ownerId?: number;
     basicAuthUsername?: string;
     basicAuthPassword?: string;
@@ -44,6 +46,7 @@ function HomeServerFormModal({
   const [form, setForm] = useState<FormData>({
     name: initial?.name ?? '',
     url: initial?.url ?? '',
+    institution: initial?.institution ?? '',
     ownerId: initial?.ownerId?.toString() ?? currentUserId.toString(),
     basicAuthUsername: initial?.basicAuthUsername ?? '',
     basicAuthPassword: '',
@@ -59,6 +62,7 @@ function HomeServerFormModal({
       await onSave({
         name: form.name,
         url: form.url,
+        institution: form.institution.trim(),
         ownerId: isAdmin ? Number(form.ownerId) : undefined,
         basicAuthUsername: form.basicAuthUsername.trim() || undefined,
         basicAuthPassword: form.basicAuthPassword.trim() || undefined,
@@ -97,6 +101,19 @@ function HomeServerFormModal({
             required
             placeholder="https://example.edu"
           />
+        </div>
+        <div className="form-group">
+          <label className="form-label">Institution</label>
+          <input
+            className="form-input"
+            value={form.institution}
+            onChange={(e) => setForm({ ...form, institution: e.target.value })}
+            placeholder="dtu.dk"
+          />
+          <span className="form-hint">
+            Links the home and host server of the same institution, so a test run can be limited to e.g.
+            DTU → TalTech or everything that includes DTU. Use the same value on both.
+          </span>
         </div>
         <div className="form-group">
           <label className="form-label">Basic Auth Username</label>
@@ -187,6 +204,7 @@ export function HomeServers() {
   async function handleCreate(data: {
     name: string;
     url: string;
+    institution?: string;
     ownerId?: number;
     basicAuthUsername?: string;
     basicAuthPassword?: string;
@@ -198,6 +216,7 @@ export function HomeServers() {
   async function handleEdit(data: {
     name: string;
     url: string;
+    institution?: string;
     ownerId?: number;
     basicAuthUsername?: string;
     basicAuthPassword?: string;
@@ -237,6 +256,7 @@ export function HomeServers() {
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Institution</th>
                 <th>URL</th>
                 <th>Basic Auth</th>
                 {isAdmin && <th>Owner</th>}
@@ -246,7 +266,7 @@ export function HomeServers() {
             <tbody>
               {servers.length === 0 && (
                 <tr>
-                  <td colSpan={isAdmin ? 5 : 4} className="empty-cell">
+                  <td colSpan={isAdmin ? 6 : 5} className="empty-cell">
                     No home servers found.
                   </td>
                 </tr>
@@ -258,6 +278,7 @@ export function HomeServers() {
                       {s.name}
                     </Link>
                   </td>
+                  <td>{s.institution || '—'}</td>
                   <td className="url-cell">{s.url}</td>
                   <td>{s.hasBasicAuth ? s.basicAuthUsername || '✓' : '—'}</td>
                   {isAdmin && <td>{s.ownerUsername}</td>}

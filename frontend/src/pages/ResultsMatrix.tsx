@@ -13,6 +13,7 @@ const SIMULATED_BADGE_CLASS = 'badge badge-warning';
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function cellColor(cell: MatrixCell): string {
+  if (cell.notSelected) return '#f3f4f6';
   if (cell.offline || cell.status === 'offline') return '#4b5563';
   switch (cell.status) {
     case 'success': return '#16a34a';
@@ -27,6 +28,7 @@ function cellColor(cell: MatrixCell): string {
 }
 
 function cellTextColor(cell: MatrixCell): string {
+  if (cell.notSelected) return '#9ca3af';
   return cell.status === 'pending' ? '#374151' : '#ffffff';
 }
 
@@ -55,13 +57,13 @@ function MatrixCellEl({
       style={{
         backgroundColor: cellColor(cell),
         color: cellTextColor(cell),
-        cursor: (cell.totalTests > 0 && !cell.offline) ? 'pointer' : 'default',
+        cursor: (cell.totalTests > 0 && !cell.offline && !cell.notSelected) ? 'pointer' : 'default',
         display: 'flex', flexDirection: 'column', alignItems: 'center',
         justifyContent: 'center', gap: '2px',
       }}
-      title={cell.offline ? 'Server offline — tests skipped' : `Success: ${cell.successCount}, Denied: ${cell.deniedCount}, Error: ${cell.errorCount}${avgDur ? ` | avg ${avgDur}` : ''}`}
+      title={cell.notSelected ? 'Not selected for this run — not tested' : cell.offline ? 'Server offline — tests skipped' : `Success: ${cell.successCount}, Denied: ${cell.deniedCount}, Error: ${cell.errorCount}${avgDur ? ` | avg ${avgDur}` : ''}`}
       onClick={() => {
-        if (cell.offline || cell.totalTests === 0) return;
+        if (cell.offline || cell.notSelected || cell.totalTests === 0) return;
         const url = new URL(`/results/${testRunId}/detail`, window.location.origin);
         url.searchParams.set('homeServerId', String(cell.homeServerId));
         url.searchParams.set('hostServerId', String(cell.hostServerId));
@@ -70,12 +72,15 @@ function MatrixCellEl({
         navigate(url.pathname + url.search);
       }}
     >
-      <div className="matrix-cell-pct">{cell.offline ? '—' : pct}</div>
+      <div className="matrix-cell-pct">{cell.offline || cell.notSelected ? '—' : pct}</div>
       <div className="matrix-cell-counts">
         {cell.totalTests > 0 && `${cell.successCount + cell.deniedCount}/${cell.totalTests}`}
       </div>
       {cell.offline && (
         <div style={{ fontSize: '0.6rem', opacity: 0.85 }}>offline</div>
+      )}
+      {cell.notSelected && (
+        <div style={{ fontSize: '0.6rem' }}>not selected</div>
       )}
       {avgDur && (
         <div style={{ fontSize: '0.6rem', opacity: 0.85 }}>⏱ {avgDur}</div>

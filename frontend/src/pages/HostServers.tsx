@@ -15,6 +15,7 @@ import { useAuth } from '../contexts/AuthContext';
 interface FormData {
   name: string;
   url: string;
+  institution: string;
   enrollmentPath: string;
   enrollmentMode: EnrollmentMode;
   brokerScope: string;
@@ -38,6 +39,7 @@ function HostServerFormModal({
   onSave: (data: {
     name: string;
     url: string;
+    institution?: string;
     enrollmentPath?: string;
     enrollmentMode?: EnrollmentMode;
     brokerScope?: string;
@@ -51,6 +53,7 @@ function HostServerFormModal({
   const [form, setForm] = useState<FormData>({
     name: initial?.name ?? '',
     url: initial?.url ?? '',
+    institution: initial?.institution ?? '',
     enrollmentPath: initial?.enrollmentPath ?? '',
 enrollmentMode: initial?.enrollmentMode ?? 'BROKER',
     brokerScope: initial?.brokerScope ?? 'offline_access',
@@ -69,6 +72,7 @@ enrollmentMode: initial?.enrollmentMode ?? 'BROKER',
       await onSave({
         name: form.name,
         url: form.url,
+        institution: form.institution.trim(),
         enrollmentPath: form.enrollmentPath.trim() || undefined,
         enrollmentMode: form.enrollmentMode,
         brokerScope: form.brokerScope.trim() || undefined,
@@ -110,6 +114,19 @@ enrollmentMode: initial?.enrollmentMode ?? 'BROKER',
             required
             placeholder="https://example.edu"
           />
+        </div>
+        <div className="form-group">
+          <label className="form-label">Institution</label>
+          <input
+            className="form-input"
+            value={form.institution}
+            onChange={(e) => setForm({ ...form, institution: e.target.value })}
+            placeholder="dtu.dk"
+          />
+          <span className="form-hint">
+            Links the home and host server of the same institution, so a test run can be limited to e.g.
+            DTU → TalTech or everything that includes DTU. Use the same value on both.
+          </span>
         </div>
         <div className="form-group">
           <label className="form-label">Enrollment Path</label>
@@ -244,6 +261,7 @@ export function HostServers() {
   async function handleCreate(data: {
     name: string;
     url: string;
+    institution?: string;
     enrollmentPath?: string;
     enrollmentMode?: EnrollmentMode;
     brokerScope?: string;
@@ -258,6 +276,7 @@ export function HostServers() {
   async function handleEdit(data: {
     name: string;
     url: string;
+    institution?: string;
     enrollmentPath?: string;
     enrollmentMode?: EnrollmentMode;
     brokerScope?: string;
@@ -300,6 +319,7 @@ export function HostServers() {
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Institution</th>
                 <th>URL</th>
                 <th>Mode</th>
                 <th>Enrollment Path</th>
@@ -311,7 +331,7 @@ export function HostServers() {
             <tbody>
               {servers.length === 0 && (
                 <tr>
-                  <td colSpan={isAdmin ? 7 : 6} className="empty-cell">
+                  <td colSpan={isAdmin ? 8 : 7} className="empty-cell">
                     No host servers found.
                   </td>
                 </tr>
@@ -323,6 +343,7 @@ export function HostServers() {
                       {s.name}
                     </Link>
                   </td>
+                  <td>{s.institution || '—'}</td>
                   <td className="url-cell">{s.url}</td>
                   <td>{s.enrollmentMode ?? 'BROKER'}</td>
                   <td className="mono">{s.enrollmentPath || '—'}</td>

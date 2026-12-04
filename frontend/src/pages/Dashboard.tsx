@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ConfigStatus, ConnectivityResult, TestRun, extractErrorMessage, testRunsApi } from '../api/client';
+import {
+  ConfigStatus,
+  ConnectivityResult,
+  StartTestRunRequest,
+  TestRun,
+  extractErrorMessage,
+  testRunsApi,
+} from '../api/client';
+import { RunTestsModal } from '../components/RunTestsModal';
 import { useAuth } from '../contexts/AuthContext';
 
 function statusClass(status: TestRun['status']): string {
@@ -16,6 +24,19 @@ function statusClass(status: TestRun['status']): string {
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleString();
+}
+
+/** What a run was limited to, e.g. "All test cases, 2 combinations". */
+function selectionSummary(run: TestRun): string {
+  const cases = run.selectedTestCases == null
+    ? 'All test cases'
+    : run.selectedTestCases.length === 0
+      ? 'Setup only'
+      : `${run.selectedTestCases.length} test case${run.selectedTestCases.length === 1 ? '' : 's'}`;
+  const pairs = run.selectedPairCount == null
+    ? 'all servers'
+    : `${run.selectedPairCount} home → host combination${run.selectedPairCount === 1 ? '' : 's'}`;
+  return `${cases}, ${pairs}`;
 }
 
 function duration(start: string, end: string | null): string {
@@ -146,6 +167,7 @@ export function Dashboard() {
   const [loadingConnectivity, setLoadingConnectivity] = useState(false);
   const [loadingRuns, setLoadingRuns] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [showRunDialog, setShowRunDialog] = useState(false);
   const [error, setError] = useState('');
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -183,7 +205,8 @@ export function Dashboard() {
 
   useEffect(() => {
     fetchRuns();
-    if (isAdmin) { fetchConfig(); fetchConnectivity(); }
+    fetchConfig();
+    if (isAdmin) fetchConnectivity();
   }, [fetchRuns, fetchConfig, fetchConnectivity, isAdmin]);
 
   useEffect(() => {
@@ -202,14 +225,13 @@ export function Dashboard() {
   const latestRun = runs[0] ?? null;
   const isActive = latestRun?.status === 'RUNNING' || latestRun?.status === 'PENDING';
 
-  async function startRun() {
+  /** Called by the Run Tests dialog, which shows any error itself. */
+  async function startRun(selection: StartTestRunRequest) {
     setError('');
     setStarting(true);
     try {
-      await testRunsApi.start();
-      await Promise.all([fetchRuns(), isAdmin ? fetchConfig() : Promise.resolve()]);
-    } catch (err) {
-      setError(extractErrorMessage(err));
+      await testRunsApi.start(selection);
+      await Promise.all([fetchRuns(), fetchConfig()]);
     } finally {
       setStarting(false);
     }
@@ -223,8 +245,8 @@ export function Dashboard() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      {isAdmin && (
-        <div className="dashboard-grid">
+      {/* Every logged-in user can run tests, over all home and host servers or a selection of them. */}
+      <div className="dashboard-grid">
           {/* Run Tests card */}
           <div className="card">
             <div className="card-header">
@@ -249,6 +271,10 @@ export function Dashboard() {
                     <span className="latest-run-label">Test cases:</span>
                     <span>{latestRun.totalResults}</span>
                   </div>
+                  <div className="latest-run-row">
+                    <span className="latest-run-label">Scope:</span>
+                    <span>{selectionSummary(latestRun)}</span>
+                  </div>
                   {latestRun.statusMessage && (
                     <div className={`run-status-message ${latestRun.totalResults === 0 ? 'run-status-message--warn' : 'run-status-message--info'}`}>
                       {latestRun.statusMessage}
@@ -266,11 +292,11 @@ export function Dashboard() {
               )}
               <button
                 className="btn btn-primary mt-2"
-                onClick={startRun}
+                onClick={() => setShowRunDialog(true)}
                 disabled={starting || isActive || (config !== null && !config.ready)}
                 title={config && !config.ready ? 'Fix configuration issues before running' : undefined}
               >
-                {starting ? 'Starting…' : isActive ? 'Running…' : 'Run Tests'}
+                {starting ? 'Starting…' : isActive ? 'Running…' : 'Run Tests…'}
               </button>
               {config && !config.ready && (
                 <p className="text-muted" style={{ fontSize: '0.8rem', marginTop: '0.5rem' }}>
@@ -286,8 +312,8 @@ export function Dashboard() {
               <h2 className="card-title">Quick Links</h2>
             </div>
             <div className="card-body quick-links">
-              <Link to="/users" className="quick-link">Manage Users</Link>
-              <Link to="/home-servers" className="quick-link">Home Servers</Link>
+              {isAdmin && <Link to="/users" className="quick-link">Manage Users</Link>}
+              <Link to="/home-servers" className="quick-link">{isAdmin ? 'Home Servers' : 'My Home Servers'}</Link>
               <Link to="/host-servers" className="quick-link">Host Servers</Link>
               <Link to="/results" className="quick-link">Results Matrix</Link>
             </div>
@@ -300,28 +326,17 @@ export function Dashboard() {
             </div>
           )}
 
-          {/* Connectivity panel — full width */}
-          <div style={{ gridColumn: '1 / -1' }}>
-            <ConnectivityPanel
-              results={connectivity}
-              loading={loadingConnectivity}
-              onRefresh={fetchConnectivity}
-            />
-          </div>
+          {/* Connectivity panel — full width, admins only (it pings every server) */}
+          {isAdmin && (
+            <div style={{ gridColumn: '1 / -1' }}>
+              <ConnectivityPanel
+                results={connectivity}
+                loading={loadingConnectivity}
+                onRefresh={fetchConnectivity}
+              />
+            </div>
+          )}
         </div>
-      )}
-
-      {!isAdmin && (
-        <div className="card">
-          <div className="card-header">
-            <h2 className="card-title">Quick Links</h2>
-          </div>
-          <div className="card-body quick-links">
-            <Link to="/home-servers" className="quick-link">My Home Servers</Link>
-            <Link to="/host-servers" className="quick-link">Host Servers</Link>
-          </div>
-        </div>
-      )}
 
       {/* Recent test runs */}
       <div className="card mt-4">
@@ -373,6 +388,10 @@ export function Dashboard() {
           )}
         </div>
       </div>
+
+      {showRunDialog && (
+        <RunTestsModal onStart={startRun} onClose={() => setShowRunDialog(false)} />
+      )}
     </div>
   );
 }
