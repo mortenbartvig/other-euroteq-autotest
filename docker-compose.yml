@@ -32,7 +32,7 @@ services:
     build: ./frontend
     container_name: euroteq-autotest-frontend
     ports:
-      - "3030:80"
+      - "3030:8080"
     depends_on:
       - euroteq-autotest-backend
     networks:
