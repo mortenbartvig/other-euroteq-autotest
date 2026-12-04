@@ -161,11 +161,28 @@ public class TestExecutionService {
                         return hs != null && !offlineHomeIds.contains(hs.getId());
                     }).toList();
 
+            RunSelection selection = testRun.getSelection() != null ? testRun.getSelection() : RunSelection.ALL;
+
             List<String> issues = new ArrayList<>();
             if (homeServers.isEmpty()) issues.add("no home servers configured");
             if (allTestUsers.isEmpty()) issues.add("no test users configured (add users to home servers)");
             if (hostServers.isEmpty()) issues.add("no host servers configured");
             if (allOfferings.isEmpty()) issues.add("no offerings configured (add offerings to host servers)");
+
+            // Offerings to test per test user: only the selected home → host combinations
+            Map<Long, List<Long>> offeringIdsByUser = new LinkedHashMap<>();
+            for (TestUser user : allTestUsers) {
+                Long homeId = user.getHomeServer().getId();
+                List<Long> ids = allOfferings.stream()
+                        .filter(o -> selection.includesPair(homeId, o.getHostServer().getId()))
+                        .map(Offering::getId)
+                        .toList();
+                if (!ids.isEmpty()) offeringIdsByUser.put(user.getId(), ids);
+            }
+            if (issues.isEmpty() && offeringIdsByUser.isEmpty()) {
+                issues.add("none of the selected home → host combinations has both test users and offerings"
+                        + " on servers that are online");
+            }
 
             if (!issues.isEmpty()) {
                 String msg = "Nothing to test: " + String.join(", ", issues) + ".";
@@ -177,10 +194,11 @@ public class TestExecutionService {
                 return CompletableFuture.completedFuture(null);
             }
 
-            final List<Long> offeringIds = allOfferings.stream().map(Offering::getId).toList();
             List<CompletableFuture<Void>> futures = new ArrayList<>();
 
             for (TestUser testUser : allTestUsers) {
+                final List<Long> offeringIds = offeringIdsByUser.get(testUser.getId());
+                if (offeringIds == null) continue;
                 final Long userId = testUser.getId();
                 final String userName = testUser.getName();
                 final Long testRunId = testRun.getId();
@@ -282,6 +300,7 @@ public class TestExecutionService {
         Offering offering = offeringOpt.get();
 
         String correlationId = UUID.randomUUID().toString();
+        RunSelection selection = testRun.getSelection() != null ? testRun.getSelection() : RunSelection.ALL;
 
         TestResult result = new TestResult();
         result.setTestRun(testRun);
@@ -374,8 +393,10 @@ public class TestExecutionService {
             String brokerMockUsername = mockAccessToken != null ? tokenService.getMockUsername(testUser) : null;
             String brokerMockClaims   = mockAccessToken != null ? tokenService.getMockClaims(testUser) : null;
 
+            boolean enroll = selection.includes(TestCase.ENROLLMENT);
+
             // ── Always Denied check (point b) ────────────────────────────────
-            if (testUser.isAlwaysDenied()) {
+            if (enroll && testUser.isAlwaysDenied()) {
                 actualResult = TestResult.ActualResult.DENIED;
                 Map<String, Object> alwaysDeniedStep = newStep("alwaysDeniedCheck", "verification");
                 alwaysDeniedStep.put("testUser", testUser.getName());
@@ -392,7 +413,7 @@ public class TestExecutionService {
             // Determine whether the home server is expected to deny based on academic level.
             // The check is done post-enrollment so we can verify the home server actually enforces it.
             boolean expectLevelDenial = false;
-            if (actualResult != TestResult.ActualResult.DENIED
+            if (enroll && actualResult != TestResult.ActualResult.DENIED
                     && testUser.getAcademicLevel() != null
                     && offering.getCourseLevel() != null
                     && testUser.getAcademicLevel().ordinal() < offering.getCourseLevel().ordinal()) {
@@ -404,7 +425,7 @@ public class TestExecutionService {
             }
 
             // ── Broker enrollment ────────────────────────────────────────────
-            if (actualResult != TestResult.ActualResult.DENIED) {
+            if (enroll && actualResult != TestResult.ActualResult.DENIED) {
                 BrokerResult brokerResult = performBrokerEnrollment(testRunId, testUser, offering,
                         homeServer, hostServer, steps,
                         mockAccessToken != null ? accessToken : null,
@@ -479,7 +500,8 @@ public class TestExecutionService {
             }
 
             // ── Duplicate enrollment check ────────────────────────────────────
-            if (actualResult == TestResult.ActualResult.SUCCESS) {
+            if (enroll && actualResult == TestResult.ActualResult.SUCCESS
+                    && selection.includes(TestCase.DUPLICATE_ENROLLMENT)) {
                 Map<String, Object> dupStep = newStep("duplicateEnrollment", "duplicate");
                 log.info("Test run {}: Attempting duplicate enrollment for user '{}' x offering '{}'",
                         testRunId, testUser.getName(), offering.getName());
@@ -515,7 +537,8 @@ public class TestExecutionService {
             String verifyBasicUser = homeServer.getBasicAuthUsername();
             String verifyBasicPass = homeServer.getBasicAuthPassword();
 
-            if (actualResult == TestResult.ActualResult.SUCCESS && verifyAssocId != null) {
+            if (enroll && actualResult == TestResult.ActualResult.SUCCESS && verifyAssocId != null
+                    && selection.includes(TestCase.ASSOCIATION_STATE)) {
                 String assocUrl = verifyBaseUrl + "/associations/" + verifyAssocId;
 
                 // 4a: PATCH remoteState → associated
@@ -569,8 +592,9 @@ public class TestExecutionService {
                 steps.add(verifyStateStep);
 
                 // 4c–4d: Result field verification (repeated per configured result)
-                List<Result> hostResults = resultRepository.findByHostServer(hostServer);
-                if (hostResults.isEmpty()) {
+                List<Result> hostResults = selection.includes(TestCase.GRADE_TRANSFER)
+                        ? resultRepository.findByHostServer(hostServer) : List.of();
+                if (hostResults.isEmpty() && selection.includes(TestCase.GRADE_TRANSFER)) {
                     Map<String, Object> noResult = newStep("noResultConfigured", "verification");
                     noResult.put("status", "skipped");
                     noResult.put("note", "No result objects configured for this host server — skipping result field verification");
@@ -645,7 +669,16 @@ public class TestExecutionService {
             }
 
             // ── Step 5: Cancel association (cleanup) ──────────────────────────
-            if (verifyAssocId != null) {
+            if (verifyAssocId != null && !selection.includes(TestCase.CANCELLATION)) {
+                Map<String, Object> leftOpen = newStep("cancelAssociation", "cleanup");
+                leftOpen.put("status", "warning");
+                leftOpen.put("url", verifyBaseUrl + "/associations/" + verifyAssocId);
+                leftOpen.put("note", "Cancellation was not selected: association " + verifyAssocId
+                        + " is left open on the home server, so a later enrollment of this user for this"
+                        + " offering may be denied as a duplicate");
+                steps.add(leftOpen);
+            }
+            if (verifyAssocId != null && selection.includes(TestCase.CANCELLATION)) {
                 String cancelUrl = verifyBaseUrl + "/associations/" + verifyAssocId;
                 Map<String, Object> cancelStep = newStep("cancelAssociation", "cleanup");
                 cancelStep.put("url", cancelUrl);
@@ -737,13 +770,23 @@ public class TestExecutionService {
 
             // ── Boundary tests ───────────────────────────────────────────────
             // Invalid Basic Auth test (only if host server has Basic Auth configured)
-            if (hostServer.getBasicAuthUsername() != null && !hostServer.getBasicAuthUsername().isBlank()) {
+            if (selection.includes(TestCase.INVALID_BASIC_AUTH)
+                    && hostServer.getBasicAuthUsername() != null && !hostServer.getBasicAuthUsername().isBlank()) {
                 testInvalidBasicAuth(testRunId, testUser, offering, homeServer, hostServer, steps,
                         mockAccessToken != null ? accessToken : null, brokerMockUsername, brokerMockClaims);
             }
             // Missing offering data test
-            testMissingOfferingData(testRunId, testUser, offering, homeServer, hostServer, steps,
-                    mockAccessToken != null ? accessToken : null, brokerMockUsername, brokerMockClaims);
+            if (selection.includes(TestCase.MISSING_OFFERING_DATA)) {
+                testMissingOfferingData(testRunId, testUser, offering, homeServer, hostServer, steps,
+                        mockAccessToken != null ? accessToken : null, brokerMockUsername, brokerMockClaims);
+            }
+
+            // Without enrollment there is no enrollment outcome: the result is whether the checks that ran passed
+            if (!enroll) {
+                boolean failed = steps.stream().anyMatch(st -> "error".equals(st.get("status")));
+                actualResult = failed ? TestResult.ActualResult.ERROR : TestResult.ActualResult.SUCCESS;
+                if (failed) result.setErrorMessage("One or more of the selected checks failed");
+            }
 
      // ── Save result ───────────────────────────────────────────────────
             boolean hasWarnings = steps.stream().anyMatch(s -> "warning".equals(s.get("status")));

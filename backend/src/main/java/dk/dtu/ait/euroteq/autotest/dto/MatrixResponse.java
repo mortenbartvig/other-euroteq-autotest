@@ -48,5 +48,7 @@ private Long avgDurationMs;
         private int slowCount;
         private int verySlowCount;
         private boolean offline;
+        /** The run was limited to other home → host combinations; this one was not tested. */
+        private boolean notSelected;
     }
 }

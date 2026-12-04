@@ -1,6 +1,8 @@
 package dk.dtu.ait.euroteq.autotest.controller;
 
 import dk.dtu.ait.euroteq.autotest.dto.MatrixResponse;
+import dk.dtu.ait.euroteq.autotest.dto.StartTestRunRequest;
+import dk.dtu.ait.euroteq.autotest.dto.TestRunOptionsDto;
 import dk.dtu.ait.euroteq.autotest.dto.TestResultDto;
 import dk.dtu.ait.euroteq.autotest.dto.TestRunDto;
 import dk.dtu.ait.euroteq.autotest.entity.*;
@@ -65,11 +67,60 @@ public class TestRunController {
     }
 
     /**
-     * Any logged-in user may start a run; it covers every home and host server, as for an admin.
+     * The test cases and servers a run can be limited to. Lists every home and host server, also for
+     * non-admins, because any logged-in user may start a run over all of them.
+     */
+    @GetMapping("/options")
+    public ResponseEntity<TestRunOptionsDto> options() {
+        List<TestRunOptionsDto.TestCaseOption> testCases = Arrays.stream(TestCase.values())
+                .map(tc -> new TestRunOptionsDto.TestCaseOption(tc, tc.getLabel(), tc.getDescription(),
+                        tc.requires().stream().sorted().toList()))
+                .toList();
+        List<TestRunOptionsDto.ServerOption> homes = homeServerRepository.findAll().stream()
+                .sorted(Comparator.comparing(HomeServer::getName, String.CASE_INSENSITIVE_ORDER))
+                .map(h -> new TestRunOptionsDto.ServerOption(h.getId(), h.getName(), h.getInstitution(),
+                        h.isOffline(), testUserRepository.findByHomeServer_Id(h.getId()).size()))
+                .toList();
+        List<TestRunOptionsDto.ServerOption> hosts = hostServerRepository.findAll().stream()
+                .sorted(Comparator.comparing(HostServer::getName, String.CASE_INSENSITIVE_ORDER))
+                .map(h -> new TestRunOptionsDto.ServerOption(h.getId(), h.getName(), h.getInstitution(),
+                        h.isOffline(), offeringRepository.findByHostServer_Id(h.getId()).size()))
+                .toList();
+        return ResponseEntity.ok(new TestRunOptionsDto(testCases, homes, hosts));
+    }
+
+    /**
+     * Any logged-in user may start a run, over every home and host server as for an admin.
+     * The optional body limits the run to some test cases and/or home → host combinations;
+     * without it everything runs. Prerequisites of the selected test cases are added here.
      * Synchronized so two users clicking at once cannot both pass the active-run check.
      */
     @PostMapping
-    public synchronized ResponseEntity<?> startTestRun() {
+    public synchronized ResponseEntity<?> startTestRun(@RequestBody(required = false) StartTestRunRequest request) {
+        RunSelection selection = RunSelection.ALL;
+        if (request != null) {
+            Set<TestCase> testCases = request.testCases() == null ? null
+                    : Collections.unmodifiableSet(TestCase.withPrerequisites(request.testCases()));
+            Set<String> pairs = null;
+            if (request.pairs() != null) {
+                Set<Long> homeIds = homeServerRepository.findAll().stream().map(HomeServer::getId).collect(Collectors.toSet());
+                Set<Long> hostIds = hostServerRepository.findAll().stream().map(HostServer::getId).collect(Collectors.toSet());
+                pairs = new TreeSet<>();
+                for (StartTestRunRequest.ServerPair p : request.pairs()) {
+                    if (p == null || !homeIds.contains(p.homeServerId()) || !hostIds.contains(p.hostServerId())) {
+                        return ResponseEntity.badRequest().body(Map.of("error",
+                                "Unknown home or host server in the selection: " + p));
+                    }
+                    pairs.add(RunSelection.pairKey(p.homeServerId(), p.hostServerId()));
+                }
+                if (pairs.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of("error",
+                            "Select at least one home → host server combination."));
+                }
+            }
+            selection = new RunSelection(testCases, pairs);
+        }
+
         Optional<TestRun> active = testRunRepository.findAllByOrderByStartedAtDesc().stream()
                 .filter(r -> r.getStatus() == TestRun.Status.PENDING || r.getStatus() == TestRun.Status.RUNNING)
                 .findFirst();
@@ -91,6 +142,7 @@ public class TestRunController {
         testRun.setStartedAt(Instant.now());
         testRun.setStartedBy(currentUser);
         testRun.setStatus(TestRun.Status.PENDING);
+        testRun.setSelection(selection);
         TestRun saved = testRunRepository.save(testRun);
 
         log.info("Test run {} created by '{}'", saved.getId(), currentUser.getUsername());
@@ -262,6 +314,14 @@ public class TestRunController {
                         cell.setHostServerId(hostId);
                         cell.setHomeServerName(homeServerMap.get(homeId));
                         cell.setHostServerName(hostServerMap.get(hostId));
+
+                        RunSelection selection = testRun.getSelection() != null ? testRun.getSelection() : RunSelection.ALL;
+                        if (!selection.includesPair(homeId, hostId)) {
+                            cell.setNotSelected(true);
+                            cell.setStatus("not-selected");
+                            cells.add(cell);
+                            continue;
+                        }
 
                         boolean homeOffline = offlineHomeIds.contains(homeId);
                         boolean hostOffline = offlineHostIds.contains(hostId);

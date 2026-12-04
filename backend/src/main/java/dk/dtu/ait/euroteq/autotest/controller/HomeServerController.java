@@ -70,6 +70,7 @@ public class HomeServerController {
         HomeServer server = new HomeServer();
         server.setName(request.getName());
         server.setUrl(request.getUrl());
+        server.setInstitution(normalizeInstitution(request.getInstitution()));
         server.setBasicAuthUsername(request.getBasicAuthUsername());
         server.setBasicAuthPassword(request.getBasicAuthPassword());
         server.setOffline(request.isOffline());
@@ -89,6 +90,9 @@ public class HomeServerController {
                 .map(server -> {
                     server.setName(request.getName());
                     server.setUrl(request.getUrl());
+                    if (request.getInstitution() != null) { // left out = keep, "" = clear
+                        server.setInstitution(normalizeInstitution(request.getInstitution()));
+                    }
                     server.setBasicAuthUsername(request.getBasicAuthUsername());
                     if (request.getBasicAuthPassword() != null && !request.getBasicAuthPassword().isBlank()) {
                         server.setBasicAuthPassword(request.getBasicAuthPassword());
@@ -214,5 +218,11 @@ public class HomeServerController {
     private boolean canAccess(AppUser currentUser, AppUser resourceOwner) {
         return currentUser.getRole() == AppUser.Role.ADMIN
                 || currentUser.getId().equals(resourceOwner.getId());
+    }
+
+    /** Institutions are compared case-insensitively, so store them trimmed and in lower case ("" = none). */
+    private static String normalizeInstitution(String institution) {
+        if (institution == null || institution.isBlank()) return null;
+        return institution.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }

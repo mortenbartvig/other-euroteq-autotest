@@ -13,6 +13,7 @@ public class HostServerDto {
     private Long id;
     private String name;
     private String url;
+    private String institution;
     private String enrollmentPath;
     private String enrollmentMode;
     private String brokerScope;
@@ -27,6 +28,7 @@ public class HostServerDto {
         dto.setId(server.getId());
         dto.setName(server.getName());
         dto.setUrl(server.getUrl());
+        dto.setInstitution(server.getInstitution());
         dto.setEnrollmentPath(server.getEnrollmentPath());
         dto.setEnrollmentMode(server.getEnrollmentMode() != null ? server.getEnrollmentMode() : "BROKER");
         dto.setBrokerScope(server.getBrokerScope() != null ? server.getBrokerScope() : "offline_access");

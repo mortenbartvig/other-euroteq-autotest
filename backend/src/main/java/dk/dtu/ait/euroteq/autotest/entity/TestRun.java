@@ -55,6 +55,11 @@ public class TestRun {
     @Column(columnDefinition = "TEXT")
     private Map<String, Long> institutionServerMapping = new HashMap<>();
 
+    /** The test cases and home → host combinations this run was limited to (ALL = everything). */
+    @Convert(converter = dk.dtu.ait.euroteq.autotest.converter.RunSelectionConverter.class)
+    @Column(columnDefinition = "TEXT")
+    private RunSelection selection = RunSelection.ALL;
+
     @OneToMany(mappedBy = "testRun", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<TestResult> results = new ArrayList<>();
 

@@ -13,6 +13,7 @@ public class HomeServerDto {
     private Long id;
     private String name;
     private String url;
+    private String institution;
     private Long ownerId;
     private String ownerUsername;
     private String basicAuthUsername;
@@ -24,6 +25,7 @@ public class HomeServerDto {
         dto.setId(server.getId());
         dto.setName(server.getName());
         dto.setUrl(server.getUrl());
+        dto.setInstitution(server.getInstitution());
         dto.setOwnerId(server.getOwner().getId());
         dto.setOwnerUsername(server.getOwner().getUsername());
         dto.setBasicAuthUsername(server.getBasicAuthUsername());

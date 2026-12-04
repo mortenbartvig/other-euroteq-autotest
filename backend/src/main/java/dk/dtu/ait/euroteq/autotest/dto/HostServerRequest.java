@@ -16,6 +16,9 @@ public class HostServerRequest {
     @NotBlank
     private String url;
 
+    /** Institution, e.g. dtu.dk; optional. */
+    private String institution;
+
     private String enrollmentPath = "/persons/{personId}/associations";
 
     private String enrollmentMode = "BROKER";

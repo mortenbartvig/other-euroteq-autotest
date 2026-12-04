@@ -25,6 +25,10 @@ public class HostServer {
     @Column(nullable = false)
     private String url;
 
+    /** Institution this server belongs to (e.g. dtu.dk); links a home server and a host server of the same institution. */
+    @Column
+    private String institution;
+
     @Column(nullable = false)
     private String enrollmentPath = "/persons/{personId}/associations";
 

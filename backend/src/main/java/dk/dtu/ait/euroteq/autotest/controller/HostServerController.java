@@ -72,6 +72,7 @@ public class HostServerController {
         HostServer server = new HostServer();
         server.setName(request.getName());
         server.setUrl(request.getUrl());
+        server.setInstitution(normalizeInstitution(request.getInstitution()));
         server.setEnrollmentPath(request.getEnrollmentPath() != null
                 ? request.getEnrollmentPath()
                 : "/persons/{personId}/associations");
@@ -96,6 +97,9 @@ public class HostServerController {
                 .map(server -> {
                     server.setName(request.getName());
                     server.setUrl(request.getUrl());
+                    if (request.getInstitution() != null) { // left out = keep, "" = clear
+                        server.setInstitution(normalizeInstitution(request.getInstitution()));
+                    }
                     if (request.getEnrollmentPath() != null) {
                         server.setEnrollmentPath(request.getEnrollmentPath());
                     }
@@ -309,5 +313,11 @@ public class HostServerController {
     private boolean canAccess(AppUser currentUser, AppUser resourceOwner) {
         return currentUser.getRole() == AppUser.Role.ADMIN
                 || currentUser.getId().equals(resourceOwner.getId());
+    }
+
+    /** Institutions are compared case-insensitively, so store them trimmed and in lower case ("" = none). */
+    private static String normalizeInstitution(String institution) {
+        if (institution == null || institution.isBlank()) return null;
+        return institution.trim().toLowerCase(java.util.Locale.ROOT);
     }
 }

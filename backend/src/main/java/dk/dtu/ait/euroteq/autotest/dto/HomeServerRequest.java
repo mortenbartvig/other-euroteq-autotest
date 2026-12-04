@@ -16,6 +16,9 @@ public class HomeServerRequest {
     @NotBlank
     private String url;
 
+    /** Institution, e.g. dtu.dk; optional. */
+    private String institution;
+
     private Long ownerId;
 
     private String basicAuthUsername;
